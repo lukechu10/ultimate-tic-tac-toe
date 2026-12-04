@@ -1,0 +1,11 @@
+[package]
+name = "frontend"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+console_error_panic_hook = "0.1.7"
+sycamore = "0.10.0-beta.1"
+
+[package.metadata.sycamore.tools]
+tailwindcss = { enable = true }
