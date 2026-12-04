@@ -43,7 +43,7 @@ pub struct Game {
     /// The index of the next sub-board. If next player can only move in a specific sub-board, the
     /// value will be in the range of `0..9`. If next player can move anywhere, the value will be
     /// `9`.
-    pub next_sub_board: u8,
+    pub next_board: u8,
 }
 
 impl Default for Game {
@@ -56,7 +56,7 @@ impl Default for Game {
             // Player X always starts.
             player_to_move: Player::X,
             // Initially can move anywhere.
-            next_sub_board: 9,
+            next_board: 9,
         }
     }
 }
@@ -81,52 +81,52 @@ impl Game {
     pub unsafe fn advance_state_unsafe(mut self, m: Move) -> Self {
         // SAFETY: range is guaranteed to be valid by the caller. `board` is of length 9 and m.major
         // is in range 0..9.
-        let sub_board = unsafe { self.board.get_unchecked_mut(m.major as usize) };
+        let local = unsafe { self.board.get_unchecked_mut(m.major as usize) };
 
         match self.player_to_move {
             Player::X => {
-                sub_board.x = sub_board.x.advance_bitfield_state(m.minor);
+                local.x = local.x.advance_bitfield_state(m.minor);
                 self.player_to_move = Player::O;
 
-                // Update `sub_wins` to keep state in sync.
+                // Update the win bitboards to keep state in sync.
                 // Since we know the major position of the move, we only need to recompute the win
                 // state for one of the sub-boards. We also know the player so we only need to
                 // re-compute the bitfield of the player and for open positions.
-                if sub_board.x.has_winner() == HasWinner::Yes {
+                if local.x.has_winner() == HasWinner::Yes {
                     self.x_wins.0 |= 1 << m.major;
                     self.open.0 &= !(1 << m.major);
-                } else if sub_board.x.0 | sub_board.o.0 == 0b111111111 {
+                } else if local.x.0 | local.o.0 == 0b111111111 {
                     self.open.0 &= !(1 << m.major);
                 }
 
-                // Update `next_sub_board` for next turn.
+                // Update `next_board` for next turn.
                 // The next sub-board index is the same as the minor index for this turn.
                 if self.open.0 & 1 << m.minor == 0 {
                     // The next sub-board has already been won. Next player can move anywhere.
-                    self.next_sub_board = 9;
+                    self.next_board = 9;
                 } else {
                     // The next sub-board has not been won. Next player can only move in this
                     // sub-board.
-                    self.next_sub_board = m.minor;
+                    self.next_board = m.minor;
                 }
             }
             Player::O => {
-                sub_board.o = sub_board.o.advance_bitfield_state(m.minor);
+                local.o = local.o.advance_bitfield_state(m.minor);
                 self.player_to_move = Player::X;
 
-                // Update `sub_wins` to keep state in sync. See above for more details.
-                if sub_board.o.has_winner() == HasWinner::Yes {
+                // Update the win bitboards to keep state in sync. See above for more details.
+                if local.o.has_winner() == HasWinner::Yes {
                     self.o_wins.0 |= 1 << m.major;
                     self.open.0 &= !(1 << m.major);
-                } else if sub_board.x.0 | sub_board.o.0 == 0b111111111 {
+                } else if local.x.0 | local.o.0 == 0b111111111 {
                     self.open.0 &= !(1 << m.major);
                 }
 
-                // Update `next_sub_board` for next turn. See above for more details.
+                // Update `next_board` for next turn. See above for more details.
                 if self.open.0 & 1 << m.minor == 0 {
-                    self.next_sub_board = 9;
+                    self.next_board = 9;
                 } else {
-                    self.next_sub_board = m.minor;
+                    self.next_board = m.minor;
                 }
             }
         };
@@ -146,13 +146,13 @@ impl Game {
             return None;
         }
         // Check that cell is open.
-        let sub_board = self.board[m.major as usize];
+        let local = self.board[m.major as usize];
         let mask = 1 << m.minor;
-        if sub_board.x.0 & mask != 0 || sub_board.o.0 & mask != 0 {
+        if local.x.0 & mask != 0 || local.o.0 & mask != 0 {
             return None;
         }
         // Check that the sub-board is the one the player is supposed to move in.
-        if self.next_sub_board != 9 && self.next_sub_board != m.major {
+        if self.next_board != 9 && self.next_board != m.major {
             return None;
         }
         // Check that the sub-board has not already been won.
@@ -166,11 +166,11 @@ impl Game {
 
     pub fn generate_moves_in_place<'a>(&self, moves: &'a mut [Move; 81]) -> &'a [Move] {
         let mut moves_ptr = moves.as_mut_ptr();
-        match self.next_sub_board {
+        match self.next_board {
             0..=8 => {
                 // Can only move in a specific sub-board.
-                let sub_board = self.board[self.next_sub_board as usize];
-                let or = sub_board.x.0 | sub_board.o.0;
+                let local = self.board[self.next_board as usize];
+                let or = local.x.0 | local.o.0;
                 for i in 0..=8 {
                     if or & 1 << i == 0 {
                         // SAFETY:
@@ -182,7 +182,7 @@ impl Game {
                         // so forth but will never exceed the length of 81.
                         unsafe {
                             *moves_ptr = Move {
-                                major: self.next_sub_board,
+                                major: self.next_board,
                                 minor: i,
                             };
                             moves_ptr = moves_ptr.add(1);
@@ -194,8 +194,8 @@ impl Game {
                 // Can move in any open spot that is not already won.
                 for i in 0..=8 {
                     if self.open.0 & 1 << i != 0 {
-                        let sub_board = self.board[i];
-                        let or = sub_board.x.0 | sub_board.o.0;
+                        let local = self.board[i];
+                        let or = local.x.0 | local.o.0;
                         // Sub-board is available. Generate moves for sub-board.
                         for j in 0..=8 {
                             if or & 1 << j == 0 {
@@ -220,7 +220,7 @@ impl Game {
                     }
                 }
             }
-            _ => unreachable!("invalid value for self.next_sub_board"),
+            _ => unreachable!("invalid value for self.next_board"),
         }
 
         // SAFETY: moves_ptr is pointing to an element of buf or address after the last element.
@@ -256,11 +256,11 @@ impl Display for Game {
                         let major = major_row * 3 + major_col;
                         let minor = minor_row * 3 + minor_col;
 
-                        let sub_board = self.board[major];
+                        let local = self.board[major];
                         let mask = 1 << minor;
-                        if sub_board.x.0 & mask != 0 {
+                        if local.x.0 & mask != 0 {
                             write!(f, "X")?;
-                        } else if sub_board.o.0 & mask != 0 {
+                        } else if local.o.0 & mask != 0 {
                             write!(f, "O")?;
                         } else {
                             write!(f, "_")?;
