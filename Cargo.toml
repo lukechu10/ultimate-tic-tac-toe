@@ -1,0 +1,9 @@
+[package]
+name = "ultimate-tic-tac-toe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bumpalo = "3.20.4"
+instant = "0.1.13"
+rand = "0.10.4"
