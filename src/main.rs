@@ -16,8 +16,10 @@ fn main() {
     for _i in 0..games_to_play {
         let mut game = Game::new();
 
-        let mut x_strategy = strategies::mcts::MctsStrategy::new(1);
-        let mut o_strategy = strategies::mcts::MctsStrategy::new(30);
+        let mut o_strategy = strategies::mcts::MctsStrategy::with_time_budget(1);
+        // let mut x_strategy = strategies::random::RandomStrategy;
+        let mut x_strategy = strategies::minimax::MinimaxAlphaBetaStrategy::with_depth(7);
+        // let mut o_strategy = strategies::random::RandomStrategy;
 
         while game.winner() == WinState::InProgress {
             let strategy: &mut dyn Strategy = match game.player_to_move {

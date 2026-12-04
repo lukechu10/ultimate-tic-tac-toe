@@ -296,6 +296,20 @@ pub struct Local {
     pub o: BitBoard,
 }
 
+impl Local {
+    pub fn winner(&self) -> WinState {
+        if self.x.has_winner() == HasWinner::Yes {
+            WinState::X
+        } else if self.o.has_winner() == HasWinner::Yes {
+            WinState::O
+        } else if self.x.0 | self.o.0 == 0b111111111 {
+            WinState::Tie
+        } else {
+            WinState::InProgress
+        }
+    }
+}
+
 /// A `u16` bit board.
 ///
 /// Only the first 9 bits are used for representing the board state.

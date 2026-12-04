@@ -229,7 +229,7 @@ pub struct MctsStrategy {
 }
 
 impl MctsStrategy {
-    pub fn new(time_budget_ms: u128) -> Self {
+    pub fn with_time_budget(time_budget_ms: u128) -> Self {
         Self {
             time_budget_ms,
             iter_count: 0,

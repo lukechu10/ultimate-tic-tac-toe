@@ -1,4 +1,5 @@
 pub mod mcts;
+pub mod minimax;
 pub mod random;
 
 use crate::game::{Game, Move};
