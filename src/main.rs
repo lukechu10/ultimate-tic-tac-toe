@@ -1,42 +1,42 @@
-use rand::rng;
-use rand::seq::IndexedRandom;
+use std::io::Write;
+
+use ultimate_tic_tac_toe::game::{Game, Player, WinState};
+use ultimate_tic_tac_toe::strategies::Strategy;
 use ultimate_tic_tac_toe::*;
 
 fn main() {
-    let mut total_move_counts = Vec::new();
-    for _i in 0..100 {
-        let mut board = Game::new();
-        let mut moves = board.generate_moves();
-        let mut winner = WinState::InProgress;
+    let games_to_play = 100;
 
-        let mut move_counts = Vec::new();
+    let mut x_wins = 0;
+    let mut o_wins = 0;
+    let mut ties = 0;
 
-        let mut rng = rng();
+    println!("Playing {games_to_play} games of Ultimate Tic-Tac-Toe...");
 
-        while !moves.is_empty() && winner == WinState::InProgress {
-            let m = match board.player_to_move {
-                Player::X => {
-                    let mcts = MctsEngine::new();
-                    mcts.initialize(board);
-                    let (_iters, move_count) = mcts.run_search(1);
-                    move_counts.push(move_count);
-                    mcts.best_move()
-                }
-                Player::O => *moves.choose(&mut rng).expect("moves is not empty"),
+    for _i in 0..games_to_play {
+        let mut game = Game::new();
+
+        let mut x_strategy = strategies::mcts::MctsStrategy::new(1);
+        let mut o_strategy = strategies::mcts::MctsStrategy::new(30);
+
+        while game.winner() == WinState::InProgress {
+            let strategy: &mut dyn Strategy = match game.player_to_move {
+                Player::X => &mut x_strategy,
+                Player::O => &mut o_strategy,
             };
-            board = board.advance_state(m).unwrap();
-            moves = board.generate_moves();
-            winner = board.winner();
+            let m = strategy.select_move(game);
+            game = game.advance_state(m).unwrap();
         }
-        let avg_move_count = move_counts.iter().sum::<u32>() / move_counts.len() as u32;
-        println!(
-            "Winner: {:?}\tAvg. move count: {}",
-            board.winner(),
-            avg_move_count
-        );
-        total_move_counts.push(avg_move_count);
+
+        print!("{}", game.winner());
+        match game.winner() {
+            WinState::X => x_wins += 1,
+            WinState::O => o_wins += 1,
+            WinState::Tie => ties += 1,
+            _ => {}
+        }
+        std::io::stdout().lock().flush().unwrap();
     }
-    let total_avg_move_count =
-        total_move_counts.iter().sum::<u32>() / total_move_counts.len() as u32;
-    println!("Total avg. move count: {}", total_avg_move_count);
+
+    println!("\nX wins: {x_wins}, O wins: {o_wins}, Ties: {ties}");
 }

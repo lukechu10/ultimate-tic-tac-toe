@@ -7,7 +7,8 @@ use instant::Instant;
 use rand::rng;
 use rand::{prelude::SliceRandom, seq::IndexedRandom};
 
-use crate::{Game, Move, Player, WinState};
+use crate::game::{Game, Move, Player, WinState};
+use crate::strategies::Strategy;
 
 #[derive(Clone)]
 struct NodeChildren<'a> {
@@ -150,12 +151,12 @@ impl<'a> Node<'a> {
     }
 }
 
-pub struct MctsEngine<'a> {
+pub struct MctsSearch<'a> {
     bump: Bump,
     root: Cell<Option<&'a Node<'a>>>,
 }
 
-impl<'a> MctsEngine<'a> {
+impl<'a> MctsSearch<'a> {
     pub fn new() -> Self {
         let bump = Bump::new();
 
@@ -215,8 +216,35 @@ impl<'a> MctsEngine<'a> {
     }
 }
 
-impl<'a> Default for MctsEngine<'a> {
+impl<'a> Default for MctsSearch<'a> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+pub struct MctsStrategy {
+    time_budget_ms: u128,
+    pub iter_count: u32,
+    pub move_count: u32,
+}
+
+impl MctsStrategy {
+    pub fn new(time_budget_ms: u128) -> Self {
+        Self {
+            time_budget_ms,
+            iter_count: 0,
+            move_count: 0,
+        }
+    }
+}
+
+impl Strategy for MctsStrategy {
+    fn select_move(&mut self, game: Game) -> Move {
+        let mcts = MctsSearch::new();
+        mcts.initialize(game);
+        let (iter_count, move_count) = mcts.run_search(self.time_budget_ms);
+        self.iter_count = iter_count;
+        self.move_count = move_count;
+        mcts.best_move()
     }
 }

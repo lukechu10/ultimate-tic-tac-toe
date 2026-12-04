@@ -27,6 +27,17 @@ pub enum WinState {
     InProgress,
 }
 
+impl Display for WinState {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            WinState::X => write!(f, "X"),
+            WinState::O => write!(f, "O"),
+            WinState::Tie => write!(f, "T"),
+            WinState::InProgress => write!(f, "."),
+        }
+    }
+}
+
 /// The game state.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Game {
