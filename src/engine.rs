@@ -7,7 +7,7 @@ use instant::Instant;
 use rand::rng;
 use rand::{prelude::SliceRandom, seq::IndexedRandom};
 
-use crate::{Board, Move, Player, Winner};
+use crate::{Game, Move, Player, WinState};
 
 #[derive(Clone)]
 struct NodeChildren<'a> {
@@ -20,7 +20,7 @@ struct NodeChildren<'a> {
 pub struct Node<'a> {
     parent: Option<&'a Self>,
     children: RefCell<NodeChildren<'a>>,
-    board: Board,
+    board: Game,
     is_terminal: bool,
     previous_move: Option<Move>,
 
@@ -29,7 +29,7 @@ pub struct Node<'a> {
 }
 
 impl<'a> Node<'a> {
-    pub fn new(parent: Option<&'a Self>, board: Board, previous_move: Option<Move>) -> Self {
+    pub fn new(parent: Option<&'a Self>, board: Game, previous_move: Option<Move>) -> Self {
         let mut unexpanded = board.generate_moves();
 
         // Shuffle unexpanded nodes.
@@ -41,7 +41,7 @@ impl<'a> Node<'a> {
             unexpanded,
         };
 
-        let is_terminal = board.winner() != Winner::InProgress;
+        let is_terminal = board.winner() != WinState::InProgress;
 
         Self {
             parent,
@@ -83,12 +83,12 @@ impl<'a> Node<'a> {
     ///
     /// The returned [`Winner`] will never be [`Winner::InProgress`].
     /// Also returns the number of moves simulated until the terminal state was reached.
-    pub fn rollout(&self) -> (Winner, u32) {
+    pub fn rollout(&self) -> (WinState, u32) {
         let mut rng = rng();
         let mut board = self.board;
         let mut moves_count = 0;
         let mut buf = [Move::new(0, 0); 81];
-        while board.winner() == Winner::InProgress {
+        while board.winner() == WinState::InProgress {
             let moves = board.generate_moves_in_place(&mut buf);
             let m = moves.choose(&mut rng).unwrap();
             // SAFETY: m is a valid Move.
@@ -99,15 +99,15 @@ impl<'a> Node<'a> {
         (board.winner(), moves_count)
     }
 
-    pub fn back_propagate(&self, winner: Winner) {
+    pub fn back_propagate(&self, winner: WinState) {
         // Walk up the node tree and increment parent visit/win count.
         let mut next = Some(self);
         while let Some(node) = next {
-            if node.board.player_to_move == Player::X && winner == Winner::O
-                || node.board.player_to_move == Player::O && winner == Winner::X
+            if node.board.player_to_move == Player::X && winner == WinState::O
+                || node.board.player_to_move == Player::O && winner == WinState::X
             {
                 node.wins.set(node.wins.get() + 1.0);
-            } else if winner == Winner::Tie {
+            } else if winner == WinState::Tie {
                 node.wins.set(node.wins.get() + 0.5);
             }
             node.visits.set(node.visits.get() + 1);
@@ -165,7 +165,7 @@ impl<'a> MctsEngine<'a> {
         }
     }
 
-    pub fn initialize(&'a self, board: Board) {
+    pub fn initialize(&'a self, board: Game) {
         let root = self.bump.alloc(Node::new(None, board, None));
         self.root.set(Some(root));
     }

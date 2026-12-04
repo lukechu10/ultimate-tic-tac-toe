@@ -5,15 +5,15 @@ use ultimate_tic_tac_toe::*;
 fn main() {
     let mut total_move_counts = Vec::new();
     for _i in 0..100 {
-        let mut board = Board::new();
+        let mut board = Game::new();
         let mut moves = board.generate_moves();
-        let mut winner = Winner::InProgress;
+        let mut winner = WinState::InProgress;
 
         let mut move_counts = Vec::new();
 
         let mut rng = rng();
 
-        while !moves.is_empty() && winner == Winner::InProgress {
+        while !moves.is_empty() && winner == WinState::InProgress {
             let m = match board.player_to_move {
                 Player::X => {
                     let mcts = MctsEngine::new();

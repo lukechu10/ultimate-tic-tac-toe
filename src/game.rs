@@ -10,6 +10,7 @@ pub enum Player {
     O,
 }
 
+/// Whether a board has a winner, is tied, or is still in progress. Can be used for both sub-boards and the main board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HasWinner {
     Yes,
@@ -17,27 +18,28 @@ pub enum HasWinner {
     InProgress,
 }
 
+/// Whether a board/game has a winner, is tied, or is still in progress. Can be used for both sub-boards and the main board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Winner {
+pub enum WinState {
     X,
     O,
     Tie,
     InProgress,
 }
 
-/// Representation of the Ultimate-TicTacToe game board.
+/// The game state.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Board {
+pub struct Game {
     pub sub_wins: WinBoard,
     pub board: [SubBoard; 9],
     pub player_to_move: Player,
     /// The index of the next sub-board. If next player can only move in a specific sub-board, the
     /// value will be in the range of `0..9`. If next player can move anywhere, the value will be
     /// `9`.
-    pub next_sub_board: u32,
+    pub next_sub_board: u8,
 }
 
-impl Default for Board {
+impl Default for Game {
     fn default() -> Self {
         Self {
             sub_wins: WinBoard::default(),
@@ -50,7 +52,7 @@ impl Default for Board {
     }
 }
 
-impl Board {
+impl Game {
     /// Create a new [`Board`].
     pub fn new() -> Self {
         Self::default()
@@ -141,7 +143,7 @@ impl Board {
             return None;
         }
         // Check that the sub-board is the one the player is supposed to move in.
-        if self.next_sub_board != 9 && self.next_sub_board != m.major as u32 {
+        if self.next_sub_board != 9 && self.next_sub_board != m.major {
             return None;
         }
         // Check that the sub-board has not already been won.
@@ -202,7 +204,7 @@ impl Board {
                                 // never exceed the length of 81.
                                 unsafe {
                                     *moves_ptr = Move {
-                                        major: i as u32,
+                                        major: i as u8,
                                         minor: j,
                                     };
                                     moves_ptr = moves_ptr.add(1);
@@ -227,20 +229,20 @@ impl Board {
         moves.iter().copied().collect()
     }
 
-    pub fn winner(&self) -> Winner {
+    pub fn winner(&self) -> WinState {
         if self.sub_wins.x.has_winner() == HasWinner::Yes {
-            Winner::X
+            WinState::X
         } else if self.sub_wins.o.has_winner() == HasWinner::Yes {
-            Winner::O
+            WinState::O
         } else if self.sub_wins.x.0 | self.sub_wins.o.0 | self.sub_wins.tie.0 == 0b111111111 {
-            Winner::Tie
+            WinState::Tie
         } else {
-            Winner::InProgress
+            WinState::InProgress
         }
     }
 }
 
-impl Display for Board {
+impl Display for Game {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         for major_row in 0..3 {
             for minor_row in 0..3 {
@@ -336,7 +338,7 @@ impl BitBoard {
     /// range from `0` to `8` inclusive.
     #[must_use = "advanced_state does not modify original BitBoard"]
     #[inline(always)]
-    pub fn advance_bitfield_state(self, pos: u32) -> Self {
+    pub fn advance_bitfield_state(self, pos: u8) -> Self {
         let bit = 1 << pos;
         Self(self.0 | bit)
     }
@@ -363,10 +365,10 @@ impl BitOr for BitBoard {
 pub struct Move {
     /// The major index (position of the sub-board) of the move.
     /// Range can be assumed to be between 0 and 8 inclusive.
-    pub major: u32,
+    pub major: u8,
     /// The minor index (position of the cell within a sub-board) of the move.
     /// Range can be assumed to be between 0 and 8 inclusive.
-    pub minor: u32,
+    pub minor: u8,
 }
 
 impl Move {
@@ -375,7 +377,7 @@ impl Move {
     /// # Panics
     /// This method panics if the major index is greater than 8 or the minor index is greater than
     /// 8.
-    pub fn new(major: u32, minor: u32) -> Self {
+    pub fn new(major: u8, minor: u8) -> Self {
         assert!(major <= 8);
         assert!(minor <= 8);
         Self { major, minor }
