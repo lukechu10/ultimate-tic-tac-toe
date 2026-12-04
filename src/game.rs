@@ -30,8 +30,15 @@ pub enum WinState {
 /// The game state.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Game {
-    pub sub_wins: WinBoard,
-    pub board: [SubBoard; 9],
+    /// Boards won by X.
+    pub x_wins: BitBoard,
+    /// Boards won by O.
+    pub o_wins: BitBoard,
+    /// Boards that are still open (not won by either player or tied).
+    pub open: BitBoard,
+    /// The 9 sub-boards of the game. Each sub-board is represented by a `Local` struct which contains the state of the sub-board for both players.
+    pub board: [Local; 9],
+    /// The player who is to move next.
     pub player_to_move: Player,
     /// The index of the next sub-board. If next player can only move in a specific sub-board, the
     /// value will be in the range of `0..9`. If next player can move anywhere, the value will be
@@ -42,8 +49,10 @@ pub struct Game {
 impl Default for Game {
     fn default() -> Self {
         Self {
-            sub_wins: WinBoard::default(),
-            board: [SubBoard::default(); 9],
+            x_wins: BitBoard::default(),
+            o_wins: BitBoard::default(),
+            open: BitBoard(0b111111111),
+            board: [Local::default(); 9],
             // Player X always starts.
             player_to_move: Player::X,
             // Initially can move anywhere.
@@ -82,17 +91,17 @@ impl Game {
                 // Update `sub_wins` to keep state in sync.
                 // Since we know the major position of the move, we only need to recompute the win
                 // state for one of the sub-boards. We also know the player so we only need to
-                // re-compute the bitfield of the player.
+                // re-compute the bitfield of the player and for open positions.
                 if sub_board.x.has_winner() == HasWinner::Yes {
-                    self.sub_wins.x.0 |= 1 << m.major
+                    self.x_wins.0 |= 1 << m.major;
+                    self.open.0 &= !(1 << m.major);
                 } else if sub_board.x.0 | sub_board.o.0 == 0b111111111 {
-                    self.sub_wins.tie.0 |= 1 << m.major
+                    self.open.0 &= !(1 << m.major);
                 }
 
                 // Update `next_sub_board` for next turn.
                 // The next sub-board index is the same as the minor index for this turn.
-                let sub_wins_or = self.sub_wins.o.0 | self.sub_wins.x.0 | self.sub_wins.tie.0;
-                if sub_wins_or & 1 << m.minor != 0 {
+                if self.open.0 & 1 << m.minor == 0 {
                     // The next sub-board has already been won. Next player can move anywhere.
                     self.next_sub_board = 9;
                 } else {
@@ -107,14 +116,14 @@ impl Game {
 
                 // Update `sub_wins` to keep state in sync. See above for more details.
                 if sub_board.o.has_winner() == HasWinner::Yes {
-                    self.sub_wins.o.0 |= 1 << m.major
+                    self.o_wins.0 |= 1 << m.major;
+                    self.open.0 &= !(1 << m.major);
                 } else if sub_board.x.0 | sub_board.o.0 == 0b111111111 {
-                    self.sub_wins.tie.0 |= 1 << m.major
+                    self.open.0 &= !(1 << m.major);
                 }
 
                 // Update `next_sub_board` for next turn. See above for more details.
-                let sub_wins_or = self.sub_wins.o.0 | self.sub_wins.x.0 | self.sub_wins.tie.0;
-                if sub_wins_or & 1 << m.minor != 0 {
+                if self.open.0 & 1 << m.minor == 0 {
                     self.next_sub_board = 9;
                 } else {
                     self.next_sub_board = m.minor;
@@ -125,7 +134,7 @@ impl Game {
         self
     }
 
-    /// Returns the [`Board`] with the applied [`Move`] onto it or `None` if the move is invalid.
+    /// Returns the [`Game`] with the applied [`Move`] onto it or `None` if the move is invalid.
     /// This does not change the original [`Board`].
     ///
     /// Switches the next player to move.
@@ -148,7 +157,7 @@ impl Game {
         }
         // Check that the sub-board has not already been won.
         let mask = 1 << m.major;
-        if self.sub_wins.x.0 & mask != 0 || self.sub_wins.o.0 & mask != 0 {
+        if self.open.0 & mask == 0 {
             return None;
         }
         // Move is valid, advance the state.
@@ -184,10 +193,7 @@ impl Game {
             9 => {
                 // Can move in any open spot that is not already won.
                 for i in 0..=8 {
-                    if self.sub_wins.x.0 & 1 << i == 0
-                        && self.sub_wins.o.0 & 1 << i == 0
-                        && self.sub_wins.tie.0 & 1 << i == 0
-                    {
+                    if self.open.0 & 1 << i != 0 {
                         let sub_board = self.board[i];
                         let or = sub_board.x.0 | sub_board.o.0;
                         // Sub-board is available. Generate moves for sub-board.
@@ -225,16 +231,15 @@ impl Game {
 
     pub fn generate_moves(&self) -> Vec<Move> {
         let mut buf = [Move::new(0, 0); 81];
-        let moves = self.generate_moves_in_place(&mut buf);
-        moves.iter().copied().collect()
+        self.generate_moves_in_place(&mut buf).to_vec()
     }
 
     pub fn winner(&self) -> WinState {
-        if self.sub_wins.x.has_winner() == HasWinner::Yes {
+        if self.x_wins.has_winner() == HasWinner::Yes {
             WinState::X
-        } else if self.sub_wins.o.has_winner() == HasWinner::Yes {
+        } else if self.o_wins.has_winner() == HasWinner::Yes {
             WinState::O
-        } else if self.sub_wins.x.0 | self.sub_wins.o.0 | self.sub_wins.tie.0 == 0b111111111 {
+        } else if self.open.0 == 0 {
             WinState::Tie
         } else {
             WinState::InProgress
@@ -275,16 +280,9 @@ impl Display for Game {
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub struct SubBoard {
+pub struct Local {
     pub x: BitBoard,
     pub o: BitBoard,
-}
-
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub struct WinBoard {
-    pub x: BitBoard,
-    pub o: BitBoard,
-    pub tie: BitBoard,
 }
 
 /// A `u16` bit board.
