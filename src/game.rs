@@ -3,6 +3,7 @@
 use std::fmt::{self, Display, Formatter};
 use std::ops::{BitAnd, BitOr};
 
+/// Represents a player in the game: either X or O. Player X always starts first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Player {
     X,
