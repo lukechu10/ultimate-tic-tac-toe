@@ -1,4 +1,4 @@
-use js_sys::{Array, Uint16Array};
+use js_sys::{Array, Float64Array, Uint16Array};
 use sycamore::prelude::on_cleanup;
 use ultimate_tic_tac_toe::game::{BitBoard, Game, Local, Move, Player, WinState};
 use wasm_bindgen::{JsCast, prelude::*};
@@ -12,7 +12,10 @@ self.onmessage = async ({ data: [moduleUrl, strategy, position] }) => {
     try {
         const { default: init, bot_move } = await import(moduleUrl);
         await init();
-        self.postMessage(bot_move(strategy, position));
+        const start = performance.now();
+        const cell = bot_move(strategy, position);
+        const elapsedMs = performance.now() - start;
+        self.postMessage(new Float64Array([cell, elapsedMs]));
     } catch (error) {
         console.error('Bot search failed:', error);
         self.postMessage(null);
@@ -20,10 +23,38 @@ self.onmessage = async ({ data: [moduleUrl, strategy, position] }) => {
 };
 "#;
 
+pub struct BotMove {
+    pub position: Move,
+    pub elapsed_ms: f64,
+}
+
+impl BotMove {
+    fn from_message(value: JsValue) -> Option<Self> {
+        let values = value.dyn_into::<Float64Array>().ok()?;
+        if values.length() != 2 {
+            return None;
+        }
+        let cell = values.get_index(0);
+        let elapsed_ms = values.get_index(1);
+        if !(0.0..81.0).contains(&cell)
+            || cell.fract() != 0.0
+            || !elapsed_ms.is_finite()
+            || elapsed_ms < 0.0
+        {
+            return None;
+        }
+        let cell = cell as u8;
+        Some(Self {
+            position: Move::new(cell / 9, cell % 9),
+            elapsed_ms,
+        })
+    }
+}
+
 pub fn request_move(
     controller: Controller,
     game: Game,
-    done: impl Fn(Option<Move>) + Clone + 'static,
+    done: impl Fn(Option<BotMove>) + Clone + 'static,
 ) -> Result<(), JsValue> {
     let document = web_sys::window().unwrap().document().unwrap();
     let base = document
@@ -47,10 +78,7 @@ pub fn request_move(
 
     let on_message = Closure::<dyn Fn(MessageEvent)>::new({
         let done = done.clone();
-        move |event: MessageEvent| {
-            let m = event.data().as_f64().filter(|n| (0.0..81.0).contains(n));
-            done(m.map(|n| Move::new(n as u8 / 9, n as u8 % 9)));
-        }
+        move |event: MessageEvent| done(BotMove::from_message(event.data()))
     });
     let on_error = Closure::<dyn Fn()>::new(move || done(None));
     worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));

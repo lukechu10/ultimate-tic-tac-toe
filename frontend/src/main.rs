@@ -39,6 +39,22 @@ fn board_message(position: Match) -> String {
     }
 }
 
+fn previous_move_message(position: Match) -> Option<String> {
+    let elapsed_ms = position.last_bot_time_ms?;
+    let player = position.mark_at(position.last_move?)?;
+    let duration = if elapsed_ms < 1.0 {
+        "less than 1 ms".into()
+    } else if elapsed_ms < 1000.0 {
+        format!("{elapsed_ms:.0} ms")
+    } else {
+        format!("{:.2} s", elapsed_ms / 1000.0)
+    };
+    Some(format!(
+        "Last move: {} thought for {duration}",
+        mark(player)
+    ))
+}
+
 #[component]
 fn App() -> View {
     let selected = create_signal([Controller::HUMAN, Controller::MCTS_100K]);
@@ -50,8 +66,8 @@ fn App() -> View {
         if snapshot.game.winner() != WinState::InProgress || snapshot.controller().bot().is_none() {
             return;
         }
-        let done = move |m: Option<Move>| {
-            if let Some(next) = m.and_then(|m| snapshot.play(m)) {
+        let done = move |m: Option<bot_worker::BotMove>| {
+            if let Some(next) = m.and_then(|m| snapshot.play_bot(m.position, m.elapsed_ms)) {
                 position.set(next);
             } else {
                 bot_failed.set(true);
@@ -76,8 +92,15 @@ fn App() -> View {
                 div(class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-12") {
                     section(aria-label="Match", class="min-w-0") {
                         div(role="status", class="mb-4 min-h-11") {
-                            p(class="text-base font-semibold", data-testid="turn-status") {
-                                (if bot_failed.get() { "Bot search failed".into() } else { turn_message(position.get()) })
+                            div(class="flex flex-wrap items-baseline gap-x-3") {
+                                p(class="text-base font-semibold", data-testid="turn-status") {
+                                    (if bot_failed.get() { "Bot search failed".into() } else { turn_message(position.get()) })
+                                }
+                                (if let Some(message) = previous_move_message(position.get()) {
+                                    view! { p(class="text-xs text-slate-600 tabular-nums") { (message) } }
+                                } else {
+                                    View::default()
+                                })
                             }
                             p(class="mt-0.5 text-sm text-slate-600") {
                                 (if bot_failed.get() { "Start a new match to retry or change strategies.".into() } else { board_message(position.get()) })

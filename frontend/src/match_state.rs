@@ -53,6 +53,7 @@ pub struct Match {
     pub game: Game,
     pub players: [Controller; 2],
     pub last_move: Option<Move>,
+    pub last_bot_time_ms: Option<f64>,
 }
 
 impl Match {
@@ -61,6 +62,7 @@ impl Match {
             game: Game::new(),
             players,
             last_move: None,
+            last_bot_time_ms: None,
         }
     }
 
@@ -99,8 +101,15 @@ impl Match {
         Some(Self {
             game: self.game.advance_state(m)?,
             last_move: Some(m),
+            last_bot_time_ms: None,
             ..self
         })
+    }
+
+    pub fn play_bot(self, m: Move, elapsed_ms: f64) -> Option<Self> {
+        let mut next = self.play(m)?;
+        next.last_bot_time_ms = Some(elapsed_ms);
+        Some(next)
     }
 }
 
@@ -118,6 +127,16 @@ mod tests {
         assert_eq!(next.game.player_to_move, Player::O);
         assert!(next.can_click(Move::new(4, 0)));
         assert!(next.play(Move::new(3, 0)).is_none());
+    }
+
+    #[test]
+    fn timing_applies_only_to_the_previous_move() {
+        let opening = Match::new([Controller::MCTS_100K, Controller::HUMAN]);
+        assert_eq!(opening.last_bot_time_ms, None);
+        let after_bot = opening.play_bot(Move::new(0, 4), 123.0).unwrap();
+        assert_eq!(after_bot.last_bot_time_ms, Some(123.0));
+        let after_human = after_bot.play(Move::new(4, 0)).unwrap();
+        assert_eq!(after_human.last_bot_time_ms, None);
     }
 
     #[test]
