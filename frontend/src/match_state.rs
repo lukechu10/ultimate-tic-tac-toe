@@ -1,6 +1,8 @@
 use ultimate_tic_tac_toe::{
     game::{Game, Move, Player, WinState},
-    strategies::{Strategy, mcts::MctsStrategy, minimax::MinimaxAlphaBetaStrategy},
+    strategies::{
+        Strategy, mcts::MctsStrategy, minimax::MinimaxAlphaBetaStrategy, random::RandomStrategy,
+    },
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -11,7 +13,7 @@ impl Controller {
     pub const MCTS_100K: Self = Self(2);
 
     // The index is shared by the player selectors and the worker protocol.
-    pub const OPTIONS: [(&'static str, Option<Bot>); 8] = [
+    pub const OPTIONS: [(&'static str, Option<Bot>); 9] = [
         ("Human", None),
         ("MCTS · 10,000 moves", Some(Bot::Mcts(10_000))),
         ("MCTS · 100,000 moves", Some(Bot::Mcts(100_000))),
@@ -20,6 +22,7 @@ impl Controller {
         ("Minimax · depth 6", Some(Bot::Minimax(6))),
         ("Minimax · depth 8", Some(Bot::Minimax(8))),
         ("Minimax · depth 10", Some(Bot::Minimax(10))),
+        ("Random", Some(Bot::Random)),
     ];
 
     pub fn label(self) -> &'static str {
@@ -35,6 +38,7 @@ impl Controller {
 pub enum Bot {
     Mcts(u32),
     Minimax(u32),
+    Random,
 }
 
 impl Bot {
@@ -44,6 +48,7 @@ impl Bot {
                 MctsStrategy::with_time_and_iter_budget(0, moves).select_move(game)
             }
             Self::Minimax(depth) => MinimaxAlphaBetaStrategy::with_depth(depth).select_move(game),
+            Self::Random => RandomStrategy.select_move(game),
         }
     }
 }
@@ -127,6 +132,14 @@ mod tests {
         assert_eq!(next.game.player_to_move, Player::O);
         assert!(next.can_click(Move::new(4, 0)));
         assert!(next.play(Move::new(3, 0)).is_none());
+    }
+
+    #[test]
+    fn random_bot_plays_a_legal_move() {
+        let game = Game::new().advance_state(Move::new(4, 4)).unwrap();
+        let chosen = Bot::Random.select_move(game);
+        assert_eq!(chosen.major, 4);
+        assert!(game.advance_state(chosen).is_some());
     }
 
     #[test]
