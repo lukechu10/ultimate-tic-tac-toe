@@ -41,7 +41,7 @@ fn board_message(position: Match) -> String {
 
 #[component]
 fn App() -> View {
-    let selected = create_signal([Controller::HUMAN; 2]);
+    let selected = create_signal([Controller::HUMAN, Controller::MCTS_100K]);
     let position = create_signal(Match::new(selected.get_untracked()));
     let bot_failed = create_signal(false);
 
@@ -111,6 +111,15 @@ fn App() -> View {
                         }
                     }
                 }
+                footer(class="mt-8 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-200 pt-4 text-sm text-slate-600") {
+                    a(href="https://github.com/lukechu10/ultimate-tic-tac-toe", target="_blank", rel="noopener noreferrer", class="underline underline-offset-4 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600") {
+                        "Source on GitHub"
+                    }
+                    span(aria-hidden="true") { "·" }
+                    a(href="https://sycamore.dev", target="_blank", rel="noopener noreferrer", class="underline underline-offset-4 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600") {
+                        "Built with Sycamore"
+                    }
+                }
             }
         }
     }
@@ -124,11 +133,12 @@ fn player_control(
     let index = usize::from(player == Player::O);
     let name = mark(player);
     let id = format!("player-{name}");
+    let initial = selected.get_untracked()[index];
     let options = Controller::OPTIONS
         .iter()
         .enumerate()
         .map(|(index, (label, _))| {
-            view! { option(value=index.to_string()) { (*label) } }
+            view! { option(value=index.to_string(), selected=initial == Controller(index)) { (*label) } }
         })
         .collect::<Vec<_>>();
     view! {

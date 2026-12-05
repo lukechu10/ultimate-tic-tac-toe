@@ -8,6 +8,7 @@ pub struct Controller(pub usize);
 
 impl Controller {
     pub const HUMAN: Self = Self(0);
+    pub const MCTS_100K: Self = Self(2);
 
     // The index is shared by the player selectors and the worker protocol.
     pub const OPTIONS: [(&'static str, Option<Bot>); 8] = [

@@ -4,8 +4,9 @@ From this directory, run `cargo sycamore serve`. The frontend uses Sycamore
 `0.10.0-beta.1`; the Sycamore CLI builds the WebAssembly bundle and Tailwind CSS.
 If needed, install the target with `rustup target add wasm32-unknown-unknown`.
 
-The board starts in human-vs-human mode. Pick a controller for each player and
-click **Start new match** to apply the settings. Bot turns play automatically.
+By default, X is human and O uses MCTS with a 100,000-move budget. Pick a
+controller for each player and click **Start new match** to apply changes.
+Bot turns play automatically.
 Starting a new match cancels any bot search in progress.
 
 For the larger MCTS budgets or deeper Minimax searches, use an optimized build:
