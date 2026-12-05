@@ -16,7 +16,7 @@ fn main() {
     for _i in 0..games_to_play {
         let mut game = Game::new();
 
-        let mut o_strategy = strategies::mcts::MctsStrategy::with_time_budget(1);
+        let mut o_strategy = strategies::mcts::MctsStrategy::with_time_and_iter_budget(1, 0);
         // let mut x_strategy = strategies::random::RandomStrategy;
         let mut x_strategy = strategies::minimax::MinimaxAlphaBetaStrategy::with_depth(7);
         // let mut o_strategy = strategies::random::RandomStrategy;

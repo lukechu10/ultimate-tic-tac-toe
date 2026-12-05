@@ -172,17 +172,33 @@ impl<'a> MctsSearch<'a> {
     }
 
     /// Runs MCTS search. Returns the number of iterations performed and moves simulated.
-    pub fn run_search(&'a self, time_budget_ms: u128) -> (u32, u32) {
+    ///
+    /// We always perform a full iteration of MCTS, even if the time budget or move budget is
+    /// exceeded during the iteration.
+    pub fn run_search(&'a self, mut time_budget_ms: u128, mut move_budget: u32) -> (u32, u32) {
+        if time_budget_ms == 0 && move_budget == 0 {
+            panic!("Either time budget or move budget must be greater than 0");
+        }
+        if time_budget_ms == 0 {
+            time_budget_ms = u128::MAX;
+        }
+        if move_budget == 0 {
+            move_budget = u32::MAX;
+        }
+
         let start = Instant::now();
 
         let mut iters = 0;
         let mut moves = 0;
-        while start.elapsed().as_millis() < time_budget_ms {
+        let mut budget_used = 0u32;
+        while start.elapsed().as_millis() < time_budget_ms && budget_used < move_budget {
             // Phase 1: selection
             let node = self.root.get().expect("must have a root node").traverse();
-            if node.is_fully_expanded() {
+            if node.is_fully_expanded() || node.is_terminal {
                 let (winner, moves_count) = node.rollout();
                 moves += moves_count;
+                // Visiting a terminal node is still work, even without any rollout moves.
+                budget_used = budget_used.saturating_add(moves_count.max(1));
                 node.back_propagate(winner);
                 continue;
             }
@@ -191,6 +207,7 @@ impl<'a> MctsSearch<'a> {
             // Phase 3: rollout
             let (winner, moves_count) = expanded.rollout();
             moves += moves_count;
+            budget_used = budget_used.saturating_add(moves_count.max(1));
             // Phase 4: back-propagation
             expanded.back_propagate(winner);
 
@@ -223,15 +240,25 @@ impl<'a> Default for MctsSearch<'a> {
 }
 
 pub struct MctsStrategy {
+    /// Time budget in milliseconds for the MCTS search.
     time_budget_ms: u128,
+    /// Move budget for the MCTS search. If the number of moves simulated exceeds this budget, the search will stop.
+    move_budget: u32,
     pub iter_count: u32,
     pub move_count: u32,
 }
 
 impl MctsStrategy {
-    pub fn with_time_budget(time_budget_ms: u128) -> Self {
+    /// Create a new MCTS strategy with the given time budget in milliseconds and move budget.
+    /// If either budget is 0, it will be ignored. If both budgets are 0, this will panic.
+    pub fn with_time_and_iter_budget(time_budget_ms: u128, move_budget: u32) -> Self {
+        assert!(
+            time_budget_ms > 0 || move_budget > 0,
+            "Either time budget or move budget must be greater than 0"
+        );
         Self {
             time_budget_ms,
+            move_budget,
             iter_count: 0,
             move_count: 0,
         }
@@ -242,7 +269,7 @@ impl Strategy for MctsStrategy {
     fn select_move(&mut self, game: Game) -> Move {
         let mcts = MctsSearch::new();
         mcts.initialize(game);
-        let (iter_count, move_count) = mcts.run_search(self.time_budget_ms);
+        let (iter_count, move_count) = mcts.run_search(self.time_budget_ms, self.move_budget);
         self.iter_count = iter_count;
         self.move_count = move_count;
         mcts.best_move()
