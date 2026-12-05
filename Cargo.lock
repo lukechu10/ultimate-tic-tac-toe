@@ -49,7 +49,11 @@ name = "frontend"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
+ "js-sys",
  "sycamore",
+ "ultimate-tic-tac-toe",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -83,9 +87,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi",
  "rand_core",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -101,6 +107,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
 dependencies = [
  "cfg-if",
+ "js-sys",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -299,6 +308,7 @@ name = "ultimate-tic-tac-toe"
 version = "0.1.0"
 dependencies = [
  "bumpalo",
+ "getrandom",
  "instant",
  "rand",
 ]
