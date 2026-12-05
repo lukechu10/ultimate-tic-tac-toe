@@ -8,7 +8,7 @@ use rand::rng;
 use rand::{prelude::SliceRandom, seq::IndexedRandom};
 
 use crate::game::{Game, Move, Player, WinState};
-use crate::strategies::Strategy;
+use crate::strategies::{Strategy, minimax::MinimaxAlphaBetaStrategy};
 
 #[derive(Clone)]
 struct NodeChildren<'a> {
@@ -268,6 +268,43 @@ impl MctsStrategy {
 
 impl Strategy for MctsStrategy {
     fn select_move(&mut self, game: Game) -> Move {
+        self.iter_count = 0;
+        self.move_count = 0;
+
+        let mut buf = [Move::new(0, 0); 81];
+        let legal_moves = game.generate_moves_in_place(&mut buf);
+        if let [only_move] = legal_moves {
+            return *only_move;
+        }
+
+        // A match-winning move needs no search, even if many other cells are open.
+        let win = match game.player_to_move {
+            Player::X => WinState::X,
+            Player::O => WinState::O,
+        };
+        for &m in legal_moves {
+            // SAFETY: the move was generated from this game state.
+            if unsafe { game.advance_state_unsafe(m) }.winner() == win {
+                return m;
+            }
+        }
+
+        // An exact endgame search can visit at most 6 + 6*5 + ... + 6! = 1,956
+        // edges with six empty cells. Only use it when the move budget covers that
+        // upper bound, and leave time-limited searches on the timed MCTS path.
+        if self.time_budget_ms == 0 && self.move_budget >= 1_956 {
+            let remaining: u32 = game
+                .board
+                .iter()
+                .enumerate()
+                .filter(|(major, _)| game.open.0 & (1 << major) != 0)
+                .map(|(_, local)| 9 - (local.x.0 | local.o.0).count_ones())
+                .sum();
+            if (1..=6).contains(&remaining) {
+                return MinimaxAlphaBetaStrategy::with_depth(remaining).select_move(game);
+            }
+        }
+
         let mcts = MctsSearch::new();
         mcts.initialize(game);
         let (iter_count, move_count) = mcts.run_search(self.time_budget_ms, self.move_budget);
@@ -301,8 +338,88 @@ mod tests {
             WinState::Tie
         );
 
-        let mut strategy = MctsStrategy::with_time_and_iter_budget(0, 10_000);
+        let search = MctsSearch::new();
+        search.initialize(game);
+        let (_, moves) = search.run_search(0, 10_000);
+        assert!(search.best_move() == last_move);
+        assert!(moves < 10_000);
+
+        let mut strategy = MctsStrategy::with_time_and_iter_budget(0, 10_000_000);
         assert!(strategy.select_move(game) == last_move);
-        assert!(strategy.move_count < 10_000);
+        assert_eq!((strategy.iter_count, strategy.move_count), (0, 0));
+    }
+
+    #[test]
+    fn takes_immediate_match_win_even_with_many_open_cells() {
+        for player in [Player::X, Player::O] {
+            let (x_wins, o_wins, local) = match player {
+                Player::X => (
+                    BitBoard(0b110),
+                    BitBoard(0),
+                    Local {
+                        x: BitBoard(0b11),
+                        o: BitBoard(0b10000),
+                    },
+                ),
+                Player::O => (
+                    BitBoard(0),
+                    BitBoard(0b110),
+                    Local {
+                        x: BitBoard(0b10000),
+                        o: BitBoard(0b11),
+                    },
+                ),
+            };
+            let mut game = Game {
+                x_wins,
+                o_wins,
+                open: BitBoard(0b111111001),
+                player_to_move: player,
+                ..Game::new()
+            };
+            game.board[0] = local;
+            assert!(game.generate_moves().len() > 6);
+
+            let mut strategy = MctsStrategy::with_time_and_iter_budget(0, 10_000_000);
+            assert!(strategy.select_move(game) == Move::new(0, 2));
+            assert_eq!((strategy.iter_count, strategy.move_count), (0, 0));
+        }
+    }
+
+    #[test]
+    fn fixed_budget_endgame_can_force_a_draw_without_rollouts() {
+        let drawn = Local {
+            x: BitBoard(0b110001101),
+            o: BitBoard(0b001110010),
+        };
+        let mut game = Game {
+            board: [drawn; 9],
+            o_wins: BitBoard(0b110),
+            open: BitBoard(1),
+            next_board: 0,
+            ..Game::new()
+        };
+        game.board[0] = Local {
+            x: BitBoard(0b010100011),
+            o: BitBoard(0b000011100),
+        };
+        for major in [1, 2] {
+            game.board[major] = Local {
+                x: BitBoard(0b11000),
+                o: BitBoard(0b111),
+            };
+        }
+        assert_eq!(game.generate_moves().len(), 2);
+        let mut strategy = MctsStrategy::with_time_and_iter_budget(0, 10_000_000);
+        let chosen = strategy.select_move(game);
+        // If X takes cell 8 instead, O wins the match with cell 6.
+        assert!(chosen == Move::new(0, 6));
+        let drawn = game
+            .advance_state(chosen)
+            .unwrap()
+            .advance_state(Move::new(0, 8))
+            .unwrap();
+        assert_eq!(drawn.winner(), WinState::Tie);
+        assert_eq!((strategy.iter_count, strategy.move_count), (0, 0));
     }
 }
