@@ -3,7 +3,7 @@ mod match_state;
 
 use match_state::{Controller, Match};
 use sycamore::prelude::*;
-use ultimate_tic_tac_toe::game::{Move, Player, WinState};
+use ultimate_tic_tac_toe::game::{BitBoard, Move, Player, WinState};
 use wasm_bindgen::JsCast;
 
 fn mark(player: Player) -> &'static str {
@@ -78,12 +78,17 @@ fn App() -> View {
         }
     });
 
+    let match_line = create_selector(move || {
+        let game = position.get().game;
+        winning_line(game.winner(), game.x_wins, game.o_wins)
+    });
     let boards = (0..9)
         .map(|major| local_board(position, major))
         .collect::<Vec<_>>();
 
     view! {
         main(class="min-h-screen bg-stone-50 px-4 py-8 font-sans text-slate-900 scheme-only-light sm:px-8 sm:py-12") {
+            style { (include_str!("board.css")) }
             div(class="mx-auto max-w-5xl") {
                 header(class="mb-6 border-b border-slate-200 pb-5 sm:mb-8") {
                     h1(class="text-3xl font-semibold tracking-tight sm:text-5xl") { "Ultimate Tic-Tac-Toe" }
@@ -106,8 +111,10 @@ fn App() -> View {
                                 (if bot_failed.get() { "Start a new match to retry or change strategies.".into() } else { board_message(position.get()) })
                             }
                         }
-                        div(class="grid aspect-square grid-cols-3 grid-rows-3 gap-1.5 sm:gap-2.5", role="group", aria-label="Ultimate Tic-Tac-Toe board") {
+                        div(class="relative isolate grid aspect-square grid-cols-3 grid-rows-3 gap-2 sm:gap-3", role="group", aria-label="Ultimate Tic-Tac-Toe board") {
                             (boards)
+                            (grid_lines(true))
+                            (winning_strike(match_line.get(), true))
                         }
                     }
                     aside(class="grid gap-6 border-t border-slate-200 pt-6 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6") {
@@ -180,73 +187,212 @@ fn player_control(
 }
 
 fn local_board(position: Signal<Match>, major: u8) -> View {
-    let outcome = create_memo(move || position.get().game.board[major as usize].winner());
-    let directed = create_memo(move || {
-        let snapshot = position.get();
-        snapshot.game.next_board == major && snapshot.board_is_open(major)
+    let result = create_selector(move || {
+        let local = position.get().game.board[major as usize];
+        let outcome = local.winner();
+        (outcome, winning_line(outcome, local.x, local.o))
     });
+    let available = create_selector(move || position.get().board_is_open(major));
     let cells = (0..9)
         .map(|minor| cell(position, Move::new(major, minor)))
         .collect::<Vec<_>>();
     view! {
         div(role="group", aria-label=move || {
-            match outcome.get() {
+            match result.get().0 {
                 WinState::X => format!("Board {}: X won", major + 1),
                 WinState::O => format!("Board {}: O won", major + 1),
                 WinState::Tie => format!("Board {}: draw", major + 1),
                 WinState::InProgress => format!("Board {}", major + 1),
             }
         }, class=move || {
-            let border = if directed.get() {
-                "border-blue-600 bg-blue-200 ring-1 ring-blue-600"
-            } else {
-                "border-slate-300 bg-slate-200"
+            let wash = match result.get().0 {
+                WinState::X => "bg-blue-50",
+                WinState::O => "bg-slate-200/55",
+                _ if available.get() => "bg-amber-100/80",
+                _ => "bg-transparent",
             };
-            format!("relative grid grid-cols-3 grid-rows-3 gap-px overflow-hidden rounded-md border {border}")
+            format!("relative isolate grid min-h-0 min-w-0 grid-cols-3 grid-rows-3 rounded-[18%_14%_16%_12%] motion-safe:transition-colors motion-safe:duration-200 {wash}")
         }) {
             (cells)
-            (match outcome.get() {
-                WinState::InProgress => View::default(),
-                result => {
-                    let (label, color) = match result {
-                        WinState::X => ("X", "bg-blue-50/95 text-blue-700"),
-                        WinState::O => ("O", "bg-slate-100/95 text-slate-900"),
-                        _ => ("Draw", "bg-stone-100/95 text-slate-600"),
+            (grid_lines(false))
+            (match result.get().0 {
+                WinState::X | WinState::O => {
+                    let (player, wash) = if result.get().0 == WinState::X {
+                        (Player::X, "bg-blue-50/80")
+                    } else {
+                        (Player::O, "bg-stone-100/80")
                     };
                     view! {
-                        div(aria-hidden="true", class=format!("pointer-events-none absolute inset-0 grid place-items-center text-lg font-semibold sm:text-4xl {color}")) { (label) }
+                        div(aria-hidden="true", class=format!("board-result pointer-events-none absolute inset-0 z-[15] grid place-items-center rounded-[18%_14%_16%_12%] {wash}")) {
+                            (ink_mark(player, true))
+                        }
                     }
                 }
+                _ => View::default(),
+            })
+            (winning_strike(result.get().1, false))
+            (if result.get().0 == WinState::Tie {
+                view! {
+                    div(aria-hidden="true", class="board-result pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[18%_14%_16%_12%] bg-stone-100/95 text-sm font-medium text-slate-600 sm:text-lg") { "Draw" }
+                }
+            } else {
+                View::default()
             })
         }
     }
 }
 
 fn cell(position: Signal<Match>, m: Move) -> View {
-    let value = create_memo(move || position.get().mark_at(m));
-    let playable = create_memo(move || position.get().can_click(m));
+    let value = create_selector(move || position.get().mark_at(m));
+    let playable = create_selector(move || position.get().can_click(m));
+    let recent = create_selector(move || position.get().last_move == Some(m));
     view! {
         button(r#type="button", aria-label=move || {
             let label = value.get().map_or("empty", mark);
             format!("Board {}, cell {}: {label}", m.major + 1, m.minor + 1)
         }, disabled=move || !playable.get(), class=move || {
-            let snapshot = position.get();
-            let color = match value.get() {
-                Some(Player::X) => "bg-white text-blue-700",
-                Some(Player::O) => "bg-white text-slate-900",
-                None if playable.get() => "cursor-pointer bg-white hover:bg-blue-50 active:bg-blue-100",
-                None => "bg-slate-50",
+            let tint = if playable.get() {
+                "cursor-pointer hover:bg-amber-200/55 motion-safe:active:scale-95"
+            } else if recent.get() {
+                "bg-slate-200 ring-1 ring-inset ring-slate-500"
+            } else {
+                "bg-transparent"
             };
-            let recent = if snapshot.last_move == Some(m) { "ring-1 ring-inset ring-slate-500" } else { "" };
-            format!("grid min-h-0 min-w-0 place-items-center text-lg leading-none font-semibold transition-colors focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 sm:text-3xl {color} {recent}")
+            format!("relative z-1 m-0.5 grid min-h-0 min-w-0 place-items-center rounded-[26%] motion-safe:transition motion-safe:duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600 {tint}")
         }, on_click=move |_| {
             let current = position.get_untracked();
             if current.can_click(m) && let Some(next) = current.play(m) {
                 position.set(next);
             }
         }) {
-            (value.get().map_or("", mark))
+            (value.get().map_or_else(View::default, |player| ink_mark(player, false)))
         }
+    }
+}
+
+fn grid_lines(major: bool) -> View {
+    let (lines, width, color) = if major {
+        (
+            "M 100 3 V 297 M 200 3 V 297 M 3 100 H 297 M 3 200 H 297",
+            "2.4",
+            "text-slate-500/85",
+        )
+    } else {
+        (
+            "M 100 18 V 282 M 200 18 V 282 M 18 100 H 282 M 18 200 H 282",
+            "1.2",
+            "text-slate-400/75",
+        )
+    };
+    view! {
+        svg(aria-hidden="true", class=format!("pointer-events-none absolute inset-0 z-10 size-full {color}"), viewBox="0 0 300 300", fill="none") {
+            path(d=lines, stroke="currentColor", strokeWidth=width, strokeLinecap="round", vectorEffect="non-scaling-stroke")
+        }
+    }
+}
+
+fn winning_line(outcome: WinState, x: BitBoard, o: BitBoard) -> Option<(Player, u8, u8)> {
+    let (player, marks) = match outcome {
+        WinState::X => (Player::X, x.0),
+        WinState::O => (Player::O, o.0),
+        _ => return None,
+    };
+    const LINES: [[u8; 3]; 8] = [
+        [0, 1, 2],
+        [3, 4, 5],
+        [6, 7, 8],
+        [0, 3, 6],
+        [1, 4, 7],
+        [2, 5, 8],
+        [0, 4, 8],
+        [2, 4, 6],
+    ];
+    LINES.into_iter().find_map(|[start, middle, end]| {
+        let mask = (1 << start) | (1 << middle) | (1 << end);
+        (marks & mask == mask).then_some((player, start, end))
+    })
+}
+
+fn winning_strike(line: Option<(Player, u8, u8)>, major: bool) -> View {
+    let Some((player, start, end)) = line else {
+        return View::default();
+    };
+    let center = |index: u8| (f32::from(index % 3) + 0.5, f32::from(index / 3) + 0.5);
+    let (x1, y1) = center(start);
+    let (x2, y2) = center(end);
+    let dx = (x2 - x1) * 0.13;
+    let dy = (y2 - y1) * 0.13;
+    let path_data = format!(
+        "M {:.2} {:.2} L {:.2} {:.2}",
+        x1 - dx,
+        y1 - dy,
+        x2 + dx,
+        y2 + dy
+    );
+    let (layer, halo, width, level) = if major {
+        ("z-30", "9", "5", "match")
+    } else {
+        ("z-20 opacity-50", "5", "2.5", "local")
+    };
+    let color = if player == Player::X {
+        "text-blue-700"
+    } else {
+        "text-slate-800"
+    };
+    view! {
+        svg(aria-hidden="true", data-winning-line=level, class=format!("winning-strike pointer-events-none absolute inset-0 size-full {layer} {color}"), viewBox="0 0 3 3", fill="none") {
+            path(d=path_data.clone(), pathLength="1", stroke="white", strokeWidth=halo, strokeLinecap="round", vectorEffect="non-scaling-stroke")
+            path(d=path_data, pathLength="1", stroke="currentColor", strokeWidth=width, strokeLinecap="round", vectorEffect="non-scaling-stroke")
+        }
+    }
+}
+
+fn ink_mark(player: Player, large: bool) -> View {
+    let size = if large {
+        "size-2/5"
+    } else {
+        "size-3/5"
+    };
+    let color = if player == Player::X {
+        "text-blue-700"
+    } else {
+        "text-slate-800"
+    };
+    let strokes = match player {
+        Player::X => view! {
+            path(d="M 13 12 Q 24 25 37 38", pathLength="1")
+            path(d="M 37 13 Q 24 25 12 37", pathLength="1")
+        },
+        Player::O => view! {
+            path(d="M 27 9 C 13 7 8 17 9 28 C 10 39 21 43 31 39 C 40 35 43 24 38 15 C 35 11 30 9 27 9", pathLength="1")
+        },
+    };
+    view! {
+        svg(aria-hidden="true", class=format!("ink-mark pointer-events-none {size} {color}"), viewBox="0 0 50 50", fill="none", stroke="currentColor", strokeWidth="4.2", strokeLinecap="round", strokeLinejoin="round") {
+            (strokes)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn winning_line_uses_the_winners_marks_for_rows_columns_and_diagonals() {
+        assert_eq!(
+            winning_line(WinState::X, BitBoard(0b000111000), BitBoard(0)),
+            Some((Player::X, 3, 5))
+        );
+        assert_eq!(
+            winning_line(WinState::O, BitBoard(0), BitBoard(0b100100100)),
+            Some((Player::O, 2, 8))
+        );
+        assert_eq!(
+            winning_line(WinState::O, BitBoard(0), BitBoard(0b001010100)),
+            Some((Player::O, 2, 6))
+        );
+        assert_eq!(winning_line(WinState::Tie, BitBoard(0), BitBoard(0)), None);
     }
 }
 
